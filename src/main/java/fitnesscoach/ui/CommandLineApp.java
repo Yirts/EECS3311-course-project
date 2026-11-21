@@ -1,8 +1,13 @@
 package fitnesscoach.ui;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,33 +30,150 @@ public class CommandLineApp
 {
     private static final int DEFAULT_WEEKS = 4;
     private static final int MAX_ROUNDS = 3; // times the AI can read the profile notes again
+    // the start of every command, so a task file can tell a command from a task in plain words
+    private static final String[] COMMANDS = {"help", "profile setup", "plan generate", "plan show", "plan change",
+            "plan undo", "plan progress", "exercise swap", "checkin", "workout start", "workout log", "workout skip",
+            "workout finish", "progress", "chat", "nutrition targets", "nutrition meals", "report weekly", "import"};
 
     private FitnessAppFacade app;
     private Scanner input;
+    private boolean fromFile; // true when the answers come from a task file, so each one is printed after its question
 
     public CommandLineApp() {
-        app = new FitnessAppFacade("data", ".env"); // loads the saved data and the AI settings
+        this(new FitnessAppFacade("data", ".env")); // loads the saved data and the AI settings
+    }
+
+    /** Uses the given facade, for example one that only uses the local Llama model. The tests use it too. */
+    public CommandLineApp(FitnessAppFacade app) {
+        this.app = app;
         input = new Scanner(System.in);
     }
 
+    /**
+     * No arguments opens the GUI. Otherwise the options come first (--llm claude or llama, --input task.txt),
+     * then the command. One dash works too, so "-LLMAPI claude -input task.txt" is the same.
+     */
+    public static void main(String[] args) {
+        if (args.length == 0) {
+            Application.launch(Main.class, args); // no command opens the GUI
+            return;
+        }
 
-	public static void main(String[] args)
-	{
-		if (args.length == 0)
-		{
-			Application.launch(Main.class, args); //no command opens the gui
-		}
-		else
-		{
-			new CommandLineApp().runCommand(String.join(" ", args));
-		}
-	}
+        HashMap<String, String> options = new HashMap<>();
+        String command = readOptions(args, options);
+        String taskFile = options.get("input");
+        if (taskFile != null && !command.isEmpty()) {
+            System.out.println("Use either a command or --input with a task file, not both.");
+            return;
+        }
+        if (taskFile == null && command.isEmpty()) {
+            System.out.println("Give a command or --input with a task file after the options. Type \"fitagent help\" to see them.");
+            return;
+        }
 
+        FitnessAppFacade app;
+        try {
+            app = new FitnessAppFacade("data", ".env", options.getOrDefault("llm", "claude"));
+        } catch (IllegalArgumentException error) {
+            System.out.println(error.getMessage()); // an unknown --llm name
+            return;
+        }
+        CommandLineApp cli = new CommandLineApp(app);
+        if (taskFile != null) {
+            cli.runTaskFile(taskFile);
+        } else {
+            cli.runCommand(command);
+        }
+    }
+
+    /**
+     * Puts the options at the start of args into the map ("llm" and "input") and returns the command after them.
+     * The command's own flags, like --weeks, are left in the command.
+     */
+    static String readOptions(String[] args, Map<String, String> options) {
+        int i = 0;
+        while (i + 1 < args.length) {
+            String name = args[i].toLowerCase();
+            if (name.equals("--llm") || name.equals("-llm") || name.equals("--llmapi") || name.equals("-llmapi")) {
+                options.put("llm", args[i + 1]);
+            } else if (name.equals("--input") || name.equals("-input")) {
+                options.put("input", args[i + 1]);
+            } else {
+                break; // not an option, so the command starts here
+            }
+            i += 2;
+        }
+        return String.join(" ", Arrays.copyOfRange(args, i, args.length)).trim();
+    }
+
+    /**
+     * --input: runs the task in a file. The file holds a command with the answers to its questions on the lines
+     * after it, in order, or a task in plain words, which the AI coach works on with its tools and memory.
+     * Lines that start with # are notes and are skipped.
+     */
+    public void runTaskFile(String filePath) {
+        ArrayList<String> lines = new ArrayList<>();
+        try {
+            for (String line : Files.readAllLines(Path.of(filePath))) {
+                if (!line.trim().startsWith("#")) {
+                    lines.add(line);
+                }
+            }
+        } catch (IOException | InvalidPathException error) {
+            System.out.println("Could not read the task file " + filePath + ".");
+            return;
+        }
+        while (!lines.isEmpty() && lines.get(0).trim().isEmpty()) {
+            lines.remove(0); // blank lines before the task
+        }
+        if (lines.isEmpty()) {
+            System.out.println("The task file " + filePath + " has no task in it.");
+            return;
+        }
+
+        fromFile = true;
+        String first = lines.get(0).trim();
+        if (first.toLowerCase().startsWith("fitagent ")) {
+            first = first.substring("fitagent ".length()).trim(); // "fitagent plan show" works as well as "plan show"
+        }
+        if (isCommand(first)) {
+            System.out.println("Task: fitagent " + first);
+            input = new Scanner(String.join("\n", lines.subList(1, lines.size())));
+            runCommand(first);
+        } else {
+            String task = "";
+            for (String line : lines) {
+                task += " " + line.trim();
+            }
+            task = task.trim();
+            System.out.println("Task: " + task);
+            askCoach(task);
+        }
+    }
+
+    // true when the line starts with one of the commands, like "plan show" or "import history.csv"
+    private static boolean isCommand(String line) {
+        String lower = line.toLowerCase();
+        for (String command : COMMANDS) {
+            if (lower.equals(command) || lower.startsWith(command + " ")) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public void runCommand(String command) {
-        command = command.trim();
+        try {
+            chooseCommand(command.trim());
+        } catch (NoMoreAnswersException error) {
+            // the task file (or the piped input) ended before every question was answered
+            System.out.println();
+            System.out.println("The answers ran out, so the command stopped at this question.");
+        }
+    }
 
-        if (command.equals("help")) {
+    private void chooseCommand(String command) {
+        if (command.equals("help") || command.equals("--help") || command.equals("-help") || command.equals("-h")) {
             printHelp();
         } else if (command.equals("profile setup")) {
             setUpProfile();
@@ -97,8 +219,15 @@ public class CommandLineApp
 
     private void printHelp() {
         System.out.println("AI Fitness Plan Coach");
-        System.out.println("Usage: fitagent <command>");
+        System.out.println("Usage: fitagent [options] <command>");
+        System.out.println("   or: java -jar target/fitagent.jar [options] <command>");
         System.out.println();
+        System.out.println("Options (they go before the command):");
+        printCommand("--llm claude", "use Claude, with the local Llama model as the backup (the default)");
+        printCommand("--llm llama", "use only the local Llama model, which needs no API key");
+        printCommand("--input task.txt", "run the task in a file instead of a command (see the README)");
+        System.out.println();
+        System.out.println("Commands:");
         printCommand("(no command)", "open the GUI");
         printCommand("help", "show this list");
         printCommand("profile setup", "set up your profile and boundaries");
@@ -132,11 +261,11 @@ public class CommandLineApp
         double heightCm = askNumber("Height in cm: ");
         double weightKg = askNumber("Weight in kg: ");
         System.out.print("Workout experience (beginner or intermediate): ");
-        String experience = input.nextLine().trim().toLowerCase();
+        String experience = readLine().trim().toLowerCase();
         System.out.println("Tell the AI planner anything it should know: injuries, your goal, your equipment,");
         System.out.println("which days you can work out and how long a workout can be.");
         System.out.print("> ");
-        String notes = input.nextLine().trim();
+        String notes = readLine().trim();
 
         UserProfile profile = new UserProfile(age, heightCm, weightKg, experience);
         for (int round = 1; round <= MAX_ROUNDS; round++) {
@@ -163,7 +292,7 @@ public class CommandLineApp
                 } else if (round < MAX_ROUNDS) {
                     String question = boundary.substring(9).trim();
                     System.out.print(question + " ");
-                    notes += "\n" + question + " " + input.nextLine().trim();
+                    notes += "\n" + question + " " + readLine().trim();
                     asked = true;
                 }
             }
@@ -183,14 +312,14 @@ public class CommandLineApp
             }
 
             System.out.print("Is this right? (yes/no): ");
-            if (input.nextLine().trim().toLowerCase().startsWith("y")) {
+            if (readLine().trim().toLowerCase().startsWith("y")) {
                 app.confirmBoundaries(summary);
                 System.out.println("Your profile is saved.");
                 return;
             }
             // UC01 7a: the user explains again, and the AI reads the notes again
             System.out.print("What is wrong? ");
-            notes += "\nCorrection from the user: " + input.nextLine().trim();
+            notes += "\nCorrection from the user: " + readLine().trim();
         }
         System.out.println("Your profile was not saved. Run \"fitagent profile setup\" to try again.");
     }
@@ -232,7 +361,7 @@ public class CommandLineApp
                 System.out.println("Accepting this plan replaces your current plan."); // UC02 8a
             }
             System.out.print("Accept, regenerate or cancel? (a/r/c): ");
-            String choice = input.nextLine().trim().toLowerCase();
+            String choice = readLine().trim().toLowerCase();
             if (choice.startsWith("a")) {
                 app.acceptPlan(plan);
                 System.out.println("Your plan is saved.");
@@ -295,7 +424,7 @@ public class CommandLineApp
                 System.out.println("The AI did not change anything. Try saying which days or exercises to change,");
                 System.out.println("for example \"only 30 minutes on tuesday\" or \"no bench next week\".");
                 System.out.print("New request (or press Enter to stop): ");
-                request = input.nextLine().trim();
+                request = readLine().trim();
                 if (request.isEmpty()) {
                     return;
                 }
@@ -303,14 +432,14 @@ public class CommandLineApp
             }
 
             System.out.print("Confirm, undo, regenerate or edit the request? (c/u/r/e): ");
-            String choice = input.nextLine().trim().toLowerCase();
+            String choice = readLine().trim().toLowerCase();
             if (choice.startsWith("c")) {
                 app.acceptPlan(newPlan);
                 System.out.println("Your plan is saved. Run \"fitagent plan undo\" if you want the old plan back.");
                 return;
             } else if (choice.startsWith("e")) {
                 System.out.print("New request: ");
-                request = input.nextLine().trim();
+                request = readLine().trim();
             } else if (!choice.startsWith("r")) {
                 app.undoChange();
                 System.out.println("The change was undone, so your plan is the same as before.");
@@ -364,7 +493,7 @@ public class CommandLineApp
 
         if (reason.isEmpty()) {
             System.out.print("Why do you want to swap it? (pain, don't enjoy it, machine in use, or something else): ");
-            reason = input.nextLine().trim();
+            reason = readLine().trim();
         }
         if (reason.toLowerCase().contains("sharp")) {
             // UC04 1a
@@ -391,7 +520,7 @@ public class CommandLineApp
         System.out.print("Pick an option (1-" + options.size() + "), or press Enter to cancel: ");
         int pick = 0;
         try {
-            pick = Integer.parseInt(input.nextLine().trim());
+            pick = Integer.parseInt(readLine().trim());
         } catch (NumberFormatException error) {
             pick = 0; // not a number, so nothing is picked
         }
@@ -401,7 +530,7 @@ public class CommandLineApp
         }
 
         System.out.print("Only on " + dayLabel(day.getDate()) + ", or for the rest of the plan? (o/r): ");
-        boolean restOfPlan = input.nextLine().trim().toLowerCase().startsWith("r");
+        boolean restOfPlan = readLine().trim().toLowerCase().startsWith("r");
         String oldName = exercise.getExercise().getName();
         app.swapExercise(exercise, options.get(pick - 1), restOfPlan);
 
@@ -426,7 +555,7 @@ public class CommandLineApp
             String comments = readFlag(command, "--comments");
             if (comments == null) {
                 System.out.print("Anything else about how you feel? (press Enter to skip): ");
-                comments = input.nextLine().trim();
+                comments = readLine().trim();
             }
             checkIn = new CheckIn(LocalDate.now(), sleepHours, energy, stress, soreness, comments);
         } catch (IllegalArgumentException error) {
@@ -455,7 +584,7 @@ public class CommandLineApp
             System.out.println("Today's workout was changed:");
             System.out.print(describeDay(today));
             System.out.print("Accept or reject the change? (a/r): ");
-            if (input.nextLine().trim().toLowerCase().startsWith("r")) {
+            if (readLine().trim().toLowerCase().startsWith("r")) {
                 app.undoChange();
                 System.out.println("OK, you will do the normal workout.");
             } else {
@@ -468,7 +597,7 @@ public class CommandLineApp
     private void startWorkout() {
         if (app.getCurrentLog() == null) {
             System.out.print("Do your daily check-in first? (y/n): ");
-            if (input.nextLine().trim().toLowerCase().startsWith("y")) {
+            if (readLine().trim().toLowerCase().startsWith("y")) {
                 checkIn("checkin");
             }
         }
@@ -610,7 +739,7 @@ public class CommandLineApp
         System.out.print("Type a number to change that weight, or press Enter to accept them: ");
         int pick = 0;
         try {
-            pick = Integer.parseInt(input.nextLine().trim());
+            pick = Integer.parseInt(readLine().trim());
         } catch (NumberFormatException error) {
             pick = 0;
         }
@@ -778,7 +907,7 @@ public class CommandLineApp
             if (!input.hasNextLine()) {
                 return;
             }
-            String line = input.nextLine().trim();
+            String line = readLine().trim();
             if (line.isEmpty()) {
                 return;
             }
@@ -825,11 +954,11 @@ public class CommandLineApp
 
         System.out.println();
         System.out.print("Foods you like: ");
-        String likes = input.nextLine().trim();
+        String likes = readLine().trim();
         System.out.print("Foods you don't like: ");
-        String dislikes = input.nextLine().trim();
+        String dislikes = readLine().trim();
         System.out.print("Allergies, separated by commas (press Enter for none): ");
-        String allergies = input.nextLine().trim();
+        String allergies = readLine().trim();
         String preferences = "likes: " + likes + "\ndislikes: " + dislikes;
         if (!allergies.isEmpty()) {
             preferences += "\nallergies: " + allergies;
@@ -856,7 +985,7 @@ public class CommandLineApp
             }
 
             System.out.print("Accept an idea (type its number), regenerate (r), or press Enter to stop: ");
-            String choice = input.nextLine().trim().toLowerCase();
+            String choice = readLine().trim().toLowerCase();
             if (!choice.startsWith("r")) {
                 int pick = 0;
                 try {
@@ -901,7 +1030,7 @@ public class CommandLineApp
                 break;
             }
             System.out.print("\nApply \"" + suggestion + "\" to your plan? (y/n): ");
-            if (!input.nextLine().trim().toLowerCase().startsWith("y")) {
+            if (!readLine().trim().toLowerCase().startsWith("y")) {
                 continue; // UC11 6a: Deny
             }
 
@@ -923,7 +1052,7 @@ public class CommandLineApp
                 continue;
             }
             System.out.print("Confirm this change? (y/n): ");
-            if (input.nextLine().trim().toLowerCase().startsWith("y")) {
+            if (readLine().trim().toLowerCase().startsWith("y")) {
                 app.acceptPlan(newPlan);
                 System.out.println("Your plan is changed.");
             } else {
@@ -933,7 +1062,7 @@ public class CommandLineApp
         }
 
         System.out.print("\nSave this report? (y/n): ");
-        if (input.nextLine().trim().toLowerCase().startsWith("y")) {
+        if (readLine().trim().toLowerCase().startsWith("y")) {
             app.saveReport(report);
             System.out.println("Saved as data/report-" + LocalDate.now() + ".txt");
         } else {
@@ -968,7 +1097,7 @@ public class CommandLineApp
             System.out.println("(like \"Cable Fly\"), or press Enter to leave it out:");
             for (String name : unmatched) {
                 System.out.print("  " + name + " = ");
-                String answer = input.nextLine().trim();
+                String answer = readLine().trim();
                 if (answer.isEmpty()) {
                     continue;
                 }
@@ -981,7 +1110,7 @@ public class CommandLineApp
         }
 
         System.out.print("Import these workouts? (y/n): ");
-        if (!input.nextLine().trim().toLowerCase().startsWith("y")) {
+        if (!readLine().trim().toLowerCase().startsWith("y")) {
             System.out.println("Nothing was imported."); // UC12 5a
             return;
         }
@@ -1187,10 +1316,27 @@ public class CommandLineApp
         while (true) {
             System.out.print(question);
             try {
-                return Double.parseDouble(input.nextLine().trim());
+                return Double.parseDouble(readLine().trim());
             } catch (NumberFormatException error) {
                 System.out.println("Please type a number.");
             }
         }
+    }
+
+    // the next answer, typed by the user or read from the task file
+    private String readLine() {
+        if (!input.hasNextLine()) {
+            throw new NoMoreAnswersException();
+        }
+        String line = input.nextLine();
+        if (fromFile) {
+            System.out.println(line); // the answer was not typed, so it is shown after its question
+        }
+        return line;
+    }
+
+    // thrown when a question has no answer left to read, so the command can stop instead of crashing
+    private static class NoMoreAnswersException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
     }
 }

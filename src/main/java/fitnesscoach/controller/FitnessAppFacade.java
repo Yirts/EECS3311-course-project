@@ -1,7 +1,10 @@
 package fitnesscoach.controller;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Stack;
@@ -52,11 +55,31 @@ public class FitnessAppFacade {
 
     /** Starts the app with the data saved in dataFolder and the AI settings from the .env file. */
     public FitnessAppFacade(String dataFolder, String envFile) {
+        this(dataFolder, envFile, "claude");
+    }
+
+    /**
+     * Starts the app with the AI model to use (the CLI's --llm option): "claude" uses Claude with the local Llama
+     * model as the backup, and "llama" uses only the local Llama model, which does not need an API key.
+     */
+    public FitnessAppFacade(String dataFolder, String envFile, String llm) {
+        boolean useClaude = llm.equalsIgnoreCase("claude");
+        if (!useClaude && !llm.equalsIgnoreCase("llama")) {
+            throw new IllegalArgumentException("Unknown LLM \"" + llm + "\". Use --llm claude or --llm llama.");
+        }
+
         dataStore = new DataStore(dataFolder);
-        Map<String, String> config = dataStore.loadConfig(envFile);
-        AIModel claude = new ClaudeAdapter(config.get("ANTHROPIC_API_KEY"), config.get("CLAUDE_MODEL"));
+        Map<String, String> config = new HashMap<>();
+        if (useClaude || Files.exists(Path.of(envFile))) {
+            config = dataStore.loadConfig(envFile); // Llama works without a .env file, so it is only read if it is there
+        }
         AIModel llama = new LlamaAdapter(new OllamaClient(config.get("OLLAMA_URL")), config.get("OLLAMA_MODEL"));
-        loadSavedData(claude, llama);
+        if (useClaude) {
+            AIModel claude = new ClaudeAdapter(config.get("ANTHROPIC_API_KEY"), config.get("CLAUDE_MODEL"));
+            loadSavedData(claude, llama);
+        } else {
+            loadSavedData(llama, null);
+        }
     }
 
     /** Starts the app with the given AI models. The tests use this with fake models. */

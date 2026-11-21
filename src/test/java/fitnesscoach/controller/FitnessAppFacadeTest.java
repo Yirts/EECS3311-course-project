@@ -2,7 +2,9 @@ package fitnesscoach.controller;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
@@ -1234,6 +1236,29 @@ class FitnessAppFacadeTest {
     // the name of the first exercise on one day of the plan
     private String exerciseOn(WorkoutPlan plan, int dayIndex) {
         return plan.getDays().get(dayIndex).getExercises().get(0).getExercise().getName();
+    }
+
+    // ----- the CLI's --llm option -----
+
+    @Test
+    void anUnknownLlmIsRefused() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new FitnessAppFacade(folder.toString(), folder.resolve(".env").toString(), "gpt"));
+    }
+
+    @Test
+    void theLlamaOptionStartsWithoutAnEnvFile() {
+        PrintStream normalOutput = System.out;
+        ByteArrayOutputStream printed = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(printed, true));
+        FitnessAppFacade app;
+        try {
+            app = new FitnessAppFacade(folder.toString(), folder.resolve("missing.env").toString(), "llama");
+        } finally {
+            System.setOut(normalOutput);
+        }
+        assertNull(app.getProfile()); // it started, with no saved data yet
+        assertFalse(printed.toString().contains("not found"), "Llama needs no .env, so a missing one is not an error");
     }
 
     // the data store the facade saves to, read back again

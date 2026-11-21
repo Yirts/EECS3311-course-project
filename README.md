@@ -56,6 +56,42 @@ Maven can also run the app without the jar: `mvn javafx:run` opens the window, a
 
 In Eclipse: **File > Import > Maven > Existing Maven Projects**, choose this folder and press **Finish**. Right-click `src/main/java/fitnesscoach/ui/CommandLineApp.java` > **Run As > Java Application** to open the window. For the CLI, type a command such as `help` in **Run > Run Configurations > CommandLineApp > Arguments > Program arguments**.
 
+## Run the agent on its own (standalone CLI)
+
+`target/fitagent.jar` runs the agent straight from a terminal, without the `fitagent` scripts:
+
+```
+java -jar target/fitagent.jar [options] <command>
+```
+
+The options go before the command:
+
+| Option | What it does |
+|---|---|
+| `--llm claude` | Use Claude, with the local Llama model as the backup when Claude can't be reached. This is the default. |
+| `--llm llama` | Use only the local Llama model. It needs Ollama (see Local configuration) but no API key. |
+| `--input <file>` | Run the task in a file instead of typing a command. See Task files below. |
+
+The one-dash forms `-llm`, `-LLMAPI` and `-input` work too, so `java -jar target/fitagent.jar -LLMAPI claude -input task.txt` is the same as `--llm claude --input task.txt`. The `fitagent` scripts take the same options, for example `.\fitagent --llm llama chat`.
+
+### Task files
+
+A task file holds one of these:
+
+- **A task in plain words.** The AI coach agent works on it with its tools (the exercise library, your workout history and a calculator) and its memory, then prints its answer.
+- **A command and its answers.** The first line is a command from the CLI commands table below, and each line after it answers one of the command's questions, in order. An empty line is the same as pressing Enter. If the answers run out, the command stops at that question.
+
+Lines that start with `#` are notes and are skipped. There are two working examples in `sample-data`:
+
+```
+java -jar target/fitagent.jar --llm claude --input sample-data/task.txt
+java -jar target/fitagent.jar --input sample-data/import-task.txt
+```
+
+The first asks the coach which exercises a beginner with dumbbells should start with for their legs and back. It needs your key in `.env`, or `--llm llama` instead of `--llm claude`. The second imports `sample-data/workout-history.csv`, matches its 3 unknown exercise names and says yes to the import. It needs no AI.
+
+Every question the CLI asks is read from standard input, so the answers can also be piped in or come from a file with `<`, for example `java -jar target/fitagent.jar import sample-data/workout-history.csv < answers.txt`.
+
 ## Example usage
 
 A first week in the CLI (on Windows, type `.\fitagent` instead of `sh fitagent`):
@@ -128,7 +164,7 @@ Import reads CSV files with one row for each set. It finds the columns by their 
 mvn test
 ```
 
-This runs all 397 JUnit 5 tests. They use a fake AI model, so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude. Without a key, those 2 are skipped.
+This runs all 411 JUnit 5 tests. They use a fake AI model, so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude, and 1 more asks the local Llama model when Ollama is running. Otherwise those 3 are skipped.
 
 ## Design
 

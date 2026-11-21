@@ -1,0 +1,5 @@
+# A task in plain words for the AI coach agent. The agent can use its tools (the exercise library,
+# your workout history and a calculator) and its memory to work on it.
+# Run it with: java -jar target/fitagent.jar --llm claude --input sample-data/task.txt
+I am a beginner and I train at home with a pair of dumbbells. I can work out 3 days a week for about 40 minutes.
+Which exercises from your library should I start with for my legs and my back, and how many sets and reps of each?

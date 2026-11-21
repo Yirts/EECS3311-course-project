@@ -1,0 +1,9 @@
+# A command, then the answers to its questions, one per line and in order.
+# This one imports sample-data/workout-history.csv, matches the 3 exercises that are not in the library
+# and says yes to the import. It needs no AI and no API key.
+# Run it with: java -jar target/fitagent.jar --input sample-data/import-task.txt
+import sample-data/workout-history.csv
+Barbell Row
+Dumbbell Curl
+Cable Fly
+y
