@@ -75,7 +75,8 @@ public class FitnessAgent
     // the calculator tool, described in the prompts that can use it (F09, F10)
     private static final String CALCULATOR_TOOL =
             "- calculator: \"TOOL calculator: targets\" gives the user's daily calorie and macro targets, "
-            + "and \"TOOL calculator: <number> + <number>\" adds up numbers, like the calories of a few meals.\n";
+            + "and \"TOOL calculator: <number> + <number> - <number>\" adds up or takes away numbers, like the calories "
+            + "of a few meals.\n";
 
     // the fixed allergy check also looks for the foods that belong to these common allergies (F10)
     private static final String[][] ALLERGY_FOODS = {
@@ -574,21 +575,10 @@ public class FitnessAgent
 
 		for (int step = 0; step < MAX_STEPS; step++)
 		{
-			AIModel model;
-			if (mainModel != null && mainModel.isAvailable())
-			{
-				model = mainModel;
-			}
-			else if (backupModel != null && backupModel.isAvailable())
-			{
-				model = backupModel; //claude can not be reached so use the local llama model
-			}
-			else
-			{
-				return null; //no model is available
-			}
-
-			String reply = model.send(conversation).trim();
+            String reply = askModel(conversation);
+            if (reply == null) {
+                return null; // no model is available
+            }
             reply = reply.replace("TOOL:", "TOOL "); // models sometimes write "TOOL: history: 14"
 
 			//look for "TOOL name: input" anywhere, small models sometimes write it in the middle of a sentence
@@ -632,16 +622,29 @@ public class FitnessAgent
 
 		//too many tools in a row, so ask for the answer with what it has
 		conversation += "\n\nYou can not use any more tools. Give your final answer now.";
-		if (mainModel != null && mainModel.isAvailable())
-		{
-			return mainModel.send(conversation).trim();
-		}
-		if (backupModel != null && backupModel.isAvailable())
-		{
-			return backupModel.send(conversation).trim();
-		}
-		return null;
+        return askModel(conversation);
 	}
+
+
+    // sends the conversation to the main model, or to the backup model when the main one can't be reached or fails
+    // while it answers (no internet, an error from the API, or Ollama stopped). Returns null when no model answers
+    private String askModel(String conversation) {
+        if (mainModel != null && mainModel.isAvailable()) {
+            try {
+                return mainModel.send(conversation).trim();
+            } catch (RuntimeException error) {
+                System.err.println("The main AI model failed, so the backup model is tried: " + error.getMessage());
+            }
+        }
+        if (backupModel != null && backupModel.isAvailable()) {
+            try {
+                return backupModel.send(conversation).trim(); // claude can not be reached, so the local llama model is used
+            } catch (RuntimeException error) {
+                System.err.println("The backup AI model failed too: " + error.getMessage());
+            }
+        }
+        return null;
+    }
 
 
 	private String useTool(String toolName, String input)
@@ -688,6 +691,9 @@ public class FitnessAgent
 			{
 				days = 7; //not a number so use one week
 			}
+            if (days < 1) {
+                days = 7; // 0 or fewer days would show nothing, so use one week
+            }
 
 			String ans = "Workouts in the last " + days + " days:\n";
 			List<WorkoutLog> logs = history.getRecentWorkouts(days);
@@ -719,11 +725,10 @@ public class FitnessAgent
 		}
 		else if (toolName.equalsIgnoreCase("remember"))
 		{
-			memory.add(input);
-			if (memory.size() > MAX_MEMORY)
-			{
-				memory.remove(0);
-			}
+            if (input.isBlank()) {
+                return "Nothing was saved, because there was no fact after \"TOOL remember:\".";
+            }
+            remember(input); // a fact is only saved once, and the oldest fact goes when the memory is full
 			return "Saved.";
 		}
 		return "Unknown tool: " + toolName + ". The tools are search, history, remember and calculator.";
@@ -1090,7 +1095,8 @@ public class FitnessAgent
         return false;
     }
 
-    // the calculator tool: "targets" gives the user's daily targets, and numbers with + between them are added up
+    // the calculator tool: "targets" gives the user's daily targets, and numbers with + or - between them are added
+    // up or taken away. Anything else, like 3 * 400, gets the instructions back instead of a wrong answer
     private String useCalculator(String input) {
         if (input.trim().equalsIgnoreCase("targets")) {
             if (profile == null) {
@@ -1101,15 +1107,39 @@ public class FitnessAgent
                     + targets.get("carbs") + " g carbs, " + targets.get("fat") + " g fat";
         }
 
+        String instructions = "The calculator adds numbers like 450 + 620, takes them away like 2000 - 650, "
+                + "or gives the daily targets with: TOOL calculator: targets";
         double total = 0;
-        for (String part : input.split("\\+")) {
-            double number = readNumber(part);
-            if (number < 0) {
-                return "The calculator adds numbers like 450 + 620, or gives the daily targets with: TOOL calculator: targets";
+        for (String part : input.trim().split("(?=[+-])")) { // "2000 - 650 + 100" becomes "2000 ", "- 650 ", "+ 100"
+            String term = part.trim();
+            boolean minus = term.startsWith("-");
+            if (term.startsWith("+") || term.startsWith("-")) {
+                term = term.substring(1);
             }
-            total += number;
+            if (countNumbers(term) != 1) {
+                return instructions; // no number, or two numbers with something like * between them
+            }
+            if (minus) {
+                total -= readNumber(term);
+            } else {
+                total += readNumber(term);
+            }
         }
         return input.trim() + " = " + total;
+    }
+
+    // how many separate numbers are in the text, so "3 * 400" (2 numbers) is not read as just 3
+    private int countNumbers(String text) {
+        int count = 0;
+        boolean inNumber = false;
+        for (char c : text.toCharArray()) {
+            boolean partOfNumber = Character.isDigit(c) || (c == '.' && inNumber);
+            if (partOfNumber && !inNumber) {
+                count++;
+            }
+            inNumber = partOfNumber;
+        }
+        return count;
     }
 
     // adds a fact to the memory, at most MAX_MEMORY facts and no fact twice
