@@ -73,6 +73,10 @@ public class FitnessAppFacade {
         if (useClaude || Files.exists(Path.of(envFile))) {
             config = dataStore.loadConfig(envFile); // Llama works without a .env file, so it is only read if it is there
         }
+        if (useClaude && !Files.exists(Path.of(envFile))) {
+            config.put("ANTHROPIC_API_KEY", System.getenv("ANTHROPIC_API_KEY"));
+            config.put("CLAUDE_MODEL", System.getenv("CLAUDE_MODEL"));
+        }
         AIModel llama = new LlamaAdapter(new OllamaClient(config.get("OLLAMA_URL")), config.get("OLLAMA_MODEL"));
         if (useClaude) {
             AIModel claude = new ClaudeAdapter(config.get("ANTHROPIC_API_KEY"), config.get("CLAUDE_MODEL"));
@@ -401,10 +405,15 @@ public class FitnessAppFacade {
 
     /** F09: the coach answers a question about the user's own data, and the conversation is saved for next time. */
     public String askCoach(String question) {
+        return askCoach(question, "");
+    }
+
+    /** Evaluation-only coach guidance; question remains the user's own text for memory. */
+    public String askCoach(String question, String instructions) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("Please type a question.");
         }
-        String answer = agent.answerQuestion(question, profile, currentPlan);
+        String answer = agent.answerQuestion(question, profile, currentPlan, instructions);
         dataStore.saveMemory(agent.getMemory());
         return answer;
     }

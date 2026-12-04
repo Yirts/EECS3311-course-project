@@ -6,6 +6,8 @@ import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.OutputConfig;
+import io.opentelemetry.api.trace.Span;
+import fitnesscoach.eval.EvalTelemetry;
 
 public class ClaudeAdapter implements AIModel
 {
@@ -46,7 +48,10 @@ public class ClaudeAdapter implements AIModel
 				.outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.MEDIUM).build())
 				.addUserMessage(prompt)
 				.build();
-		Message response = client.messages().create(params);
+		Span span = EvalTelemetry.model(modelName, prompt);
+		Message response;
+		try { response = client.messages().create(params); }
+		catch (RuntimeException error) { EvalTelemetry.end(span, null, error); throw error; }
 
 		String ans = "";
 		for (ContentBlock block : response.content())
@@ -56,6 +61,7 @@ public class ClaudeAdapter implements AIModel
 				ans += block.text().get().text();
 			}
 		}
+		EvalTelemetry.end(span, ans, null);
 		return ans;
 	}
 

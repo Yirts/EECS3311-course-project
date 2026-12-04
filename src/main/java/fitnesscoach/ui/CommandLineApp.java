@@ -54,6 +54,10 @@ public class CommandLineApp
      * then the command. One dash works too, so "-LLMAPI claude -input task.txt" is the same.
      */
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("--eval-session")) {
+            fitnesscoach.eval.EvalMain.main(args);
+            return;
+        }
         if (args.length == 0) {
             Application.launch(Main.class, args); // no command opens the GUI
             return;

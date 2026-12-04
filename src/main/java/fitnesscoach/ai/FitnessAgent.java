@@ -18,6 +18,9 @@ import fitnesscoach.plan.ExerciseLibrary;
 import fitnesscoach.plan.PlannedExercise;
 import fitnesscoach.plan.WorkoutDay;
 import fitnesscoach.plan.WorkoutPlan;
+import fitnesscoach.eval.EvalTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
 
 public class FitnessAgent
 {
@@ -379,6 +382,10 @@ public class FitnessAgent
      * of the plan are in the prompt, so the coach can explain the plan. The question is remembered for next time.
      */
     public String answerQuestion(String question, UserProfile profile, WorkoutPlan plan) {
+        return answerQuestion(question, profile, plan, "");
+    }
+
+    public String answerQuestion(String question, UserProfile profile, WorkoutPlan plan, String instructions) {
         this.profile = profile; // for the calculator tool
         String about = "";
         if (profile != null) {
@@ -388,7 +395,7 @@ public class FitnessAgent
             about += "The user's plan for the next 7 days:\n" + describeNextWeek(plan);
         }
 
-        String prompt = about + "You also have this tool:\n" + CALCULATOR_TOOL + "\n"
+        String prompt = (instructions == null || instructions.isBlank() ? "" : instructions + "\n\n") + about + "You also have this tool:\n" + CALCULATOR_TOOL + "\n"
                 + "The user asks: " + question + "\n"
                 + "Answer as a friendly fitness coach, using the user's own data from the tools when it helps. "
                 + "Say where your information came from, for example \"from your workouts on 2026-10-20\". "
@@ -616,7 +623,13 @@ public class FitnessAgent
 			}
 			toolName = toolName.trim();
 
-			conversation += "\n\nYou asked: " + toolLine + "\nTool result:\n" + useTool(toolName, input)
+			Span toolSpan = EvalTelemetry.start("execute_tool " + toolName, SpanKind.INTERNAL);
+			EvalTelemetry.operation(toolSpan, "execute_tool");
+			if (toolSpan.isRecording()) { toolSpan.setAttribute("gen_ai.tool.name", toolName); toolSpan.setAttribute("gen_ai.tool.call.arguments", input); }
+			String toolResult;
+			try { toolResult = useTool(toolName, input); EvalTelemetry.toolResult(toolSpan, toolResult); EvalTelemetry.end(toolSpan, null, null); }
+			catch (RuntimeException error) { EvalTelemetry.end(toolSpan, null, error); throw error; }
+			conversation += "\n\nYou asked: " + toolLine + "\nTool result:\n" + toolResult
 					+ "\nUse this result to answer the user, or use another tool if you need more.";
 		}
 

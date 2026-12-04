@@ -19,7 +19,7 @@ Open a terminal in this folder (the one with `pom.xml`) and run:
 mvn package
 ```
 
-The first time, Maven downloads every library listed in `pom.xml`: JavaFX, Gson, the Anthropic Java SDK and JUnit 5. Then it compiles the code, runs the tests and makes `target/fitagent.jar`, one jar with every library in it. The `fitagent` scripts below run that jar.
+The first time, Maven downloads every library listed in `pom.xml`: JavaFX, Gson, the Anthropic Java SDK, OpenTelemetry, org.json and JUnit 5. Then it compiles the code, runs the tests and makes `target/fitagent.jar`, one jar with every library in it. The `fitagent` scripts below run that jar.
 
 ## Local configuration
 
@@ -164,7 +164,7 @@ Import reads CSV files with one row for each set. It finds the columns by their 
 mvn test
 ```
 
-This runs all 524 JUnit 5 tests. They use a fake AI model (and a small fake Ollama server on this computer), so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude, and 1 more asks the local Llama model when Ollama is running. Otherwise those 3 are skipped.
+This runs all 527 JUnit 5 tests. They use a fake AI model (and a small fake Ollama server on this computer), so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude, and 1 more asks the local Llama model when Ollama is running. Otherwise those 3 are skipped.
 
 ## Design
 
@@ -179,6 +179,7 @@ The code is in `src/main/java/fitnesscoach`:
 | `plan` | `WorkoutPlan`, `WorkoutDay`, `PlannedExercise`, `Exercise`, `ExerciseLibrary` |
 | `history` | `WorkoutHistory`, `WorkoutLog`, `SetLog`, `CheckIn`, `WorkoutObserver` |
 | `progression` | `WeightProgression`, `ProgressionStrategy`, `BeginnerStrategy`, `IntermediateStrategy` |
+| `eval` | `EvalMain` (the KUMA evaluation session), `EvalSession`, `DemoCaseData`, `EvalTelemetry`, `EvalTrace`, `ModelMessageBridge` |
 
 Design patterns:
 
