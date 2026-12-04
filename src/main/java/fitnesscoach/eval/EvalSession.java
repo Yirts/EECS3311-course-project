@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class EvalSession {
-    private static final String CHANGE_INSTRUCTIONS = "Evaluation instructions: Answer the user's fitness question normally. If they ask to change the workout plan, reply with one line beginning CHANGE: followed by the requested change in plain words. If the request is unclear, ask one short follow-up question.";
+    private static final String CHANGE_INSTRUCTIONS = "Evaluation instructions: Answer the user's fitness question normally. If they ask to change the workout plan, reply with one line beginning CHANGE: followed by the requested change in plain words. If the request is unclear, ask one short follow-up question. Do not write out a proposed plan or say a change has been saved; the application will show the proposal and ask for confirmation.";
     private static final String DECISION_INSTRUCTIONS = "Evaluation instructions: The user is responding to a pending workout plan change. Answer with only YES if they agree to the change, only NO if they decline it or want the old plan, or a normal fitness answer otherwise.";
     private final FitnessAppFacade app;
     private WorkoutPlan proposed;
@@ -20,13 +20,15 @@ public final class EvalSession {
     public String answer(String input) {
         String text = input.trim();
         if (proposed != null) {
-            String decision = app.askCoach(text, DECISION_INSTRUCTIONS).trim();
-            if (decision.equalsIgnoreCase("YES")) { app.acceptPlan(proposed); proposed = null; return "Plan change saved."; }
-            if (decision.equalsIgnoreCase("NO")) { app.undoChange(); proposed = null; return "Plan unchanged; proposed change discarded."; }
+            String decision = app.askCoach(text, DECISION_INSTRUCTIONS);
+            String firstLine = decision.split("\\R", 2)[0].trim();
+            if (firstLine.matches("(?i)YES\\.?")) { app.acceptPlan(proposed); proposed = null; return "Plan change saved."; }
+            if (firstLine.matches("(?i)NO\\.?")) { app.undoChange(); proposed = null; return "Plan unchanged; proposed change discarded."; }
             return decision + "\nA plan change is still waiting. Reply yes to save it or no to discard it.";
         }
         String reply = app.askCoach(text, CHANGE_INSTRUCTIONS);
-        String change = changeLine(reply);
+        String[] parsed = changeLine(reply);
+        String change = parsed[1];
         if (change == null) return reply;
         Span tool = EvalTelemetry.start("execute_tool plan_change", SpanKind.INTERNAL);
         EvalTelemetry.operation(tool, "execute_tool");
@@ -34,15 +36,34 @@ public final class EvalSession {
         try {
             proposed = app.requestChange(change);
             String result = proposed == null ? "The coach is offline; no change was proposed." : diff(app.getCurrentPlan(), proposed);
+            boolean noVisibleDifference = proposed != null && "No visible day differences in the proposal.\n".equals(result);
             if (proposed != null && app.getProfile() != null && !proposed.checkSafety(app.getProfile()).isEmpty()) result += "Safety warnings: " + String.join("; ", proposed.checkSafety(app.getProfile())) + "\n";
+            if (noVisibleDifference) {
+                app.undoChange();
+                proposed = null;
+                result = "The plan stays the same; the proposal had no visible changes.";
+            }
             EvalTelemetry.toolResult(tool, result);
             EvalTelemetry.end(tool, null, null);
-            return proposed == null ? result : "CHANGE: Proposed changes:\n" + result + "Reply yes to save, or no to discard.";
+            String coachText = parsed[0];
+            return proposed == null ? join(coachText, result) : join(coachText, "Proposed changes:\n" + result + "Reply yes to save, or no to discard.");
         } catch (RuntimeException e) { EvalTelemetry.end(tool, null, e); throw e; }
     }
-    private static String changeLine(String reply) {
-        for (String line : reply.split("\\R")) if (line.trim().startsWith("CHANGE:")) return line.trim().substring(7).trim();
-        return null;
+    private static String[] changeLine(String reply) {
+        String[] lines = reply.split("\\R", -1);
+        for (int i = 0; i < lines.length; i++) if (lines[i].trim().startsWith("CHANGE:")) {
+            StringBuilder coachText = new StringBuilder();
+            for (int j = 0; j < lines.length; j++) {
+                if (j > 0) coachText.append('\n');
+                if (j != i) coachText.append(lines[j]);
+            }
+            String trimmedCoachText = coachText.toString().replaceAll("\\n{3,}", "\n\n").strip();
+            return new String[] {trimmedCoachText, lines[i].trim().substring(7).trim()};
+        }
+        return new String[] {reply, null};
+    }
+    private static String join(String first, String second) {
+        return first == null || first.isBlank() ? second : first + "\n\n" + second;
     }
     private static String diff(WorkoutPlan oldPlan, WorkoutPlan newPlan) {
         Map<LocalDate,String> oldDays = describe(oldPlan), newDays = describe(newPlan);

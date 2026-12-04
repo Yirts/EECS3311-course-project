@@ -106,6 +106,31 @@ class FitnessAgentTester
 		assertTrue(agent.getMemory().contains("The user asked: Am I getting stronger?"), "Failed Test 7 answerQuestion");
 	}
 
+    @Test
+    void answerQuestionKeepsRecentCoachRepliesInPromptWithoutSavingThemAsFacts() {
+        FakeModel claude = new FakeModel("Your knee was sore on November 27; ease off if it returns.", "I did not propose a plan change earlier.");
+        FitnessAgent agent = new FitnessAgent(claude, null, new WorkoutHistory());
+        agent.answerQuestion("Did I mention knee soreness?");
+        agent.answerQuestion("Did you propose a plan change?");
+        assertTrue(claude.prompts.get(1).contains("Your knee was sore on November 27; ease off if it returns."));
+        assertFalse(agent.getMemory().contains("Your knee was sore on November 27; ease off if it returns."));
+        assertTrue(agent.getMemory().contains("The user asked: Did I mention knee soreness?"));
+    }
+
+    @Test
+    void answerQuestionBoundsRecentCoachReplyContext() {
+        String[] replies = new String[6];
+        for (int i = 0; i < replies.length; i++) replies[i] = "reply-" + i + ":" + "x".repeat(600);
+        FakeModel claude = new FakeModel(replies);
+        FitnessAgent agent = new FitnessAgent(claude, null, new WorkoutHistory());
+        for (int i = 0; i < replies.length; i++) agent.answerQuestion("question-" + i);
+        String lastPrompt = claude.prompts.get(5);
+        assertFalse(lastPrompt.contains("reply-0:"));
+        assertTrue(lastPrompt.contains("reply-1:"));
+        assertTrue(lastPrompt.contains("reply-4:"));
+        assertFalse(lastPrompt.contains("reply-4:" + "x".repeat(501)));
+    }
+
 	//unknown tool is reported back to the model
 	@Test
 	void test_answerQuestion_8()

@@ -99,6 +99,9 @@ public class FitnessAgent
 	private AIModel backupModel;
 	private WorkoutHistory history;
 	private List<String> memory;
+    private final List<String> recentCoachAnswers = new ArrayList<>();
+    private static final int MAX_RECENT_COACH_ANSWERS = 4;
+    private static final int MAX_COACH_ANSWER_CHARS = 500;
     private UserProfile profile; // the profile the calculator tool uses, set by answerQuestion() and createMealIdeas()
 
 
@@ -395,7 +398,13 @@ public class FitnessAgent
             about += "The user's plan for the next 7 days:\n" + describeNextWeek(plan);
         }
 
-        String prompt = (instructions == null || instructions.isBlank() ? "" : instructions + "\n\n") + about + "You also have this tool:\n" + CALCULATOR_TOOL + "\n"
+        String conversationContext = "";
+        if (!recentCoachAnswers.isEmpty()) {
+            conversationContext = "Recent answers you gave in this conversation (context, not user facts):\n";
+            for (String answer : recentCoachAnswers) conversationContext += "- " + answer + "\n";
+        }
+
+        String prompt = (instructions == null || instructions.isBlank() ? "" : instructions + "\n\n") + about + conversationContext + "You also have this tool:\n" + CALCULATOR_TOOL + "\n"
                 + "The user asks: " + question + "\n"
                 + "Answer as a friendly fitness coach, using the user's own data from the tools when it helps. "
                 + "Say where your information came from, for example \"from your workouts on 2026-10-20\". "
@@ -416,7 +425,9 @@ public class FitnessAgent
                 cleaned += line + "\n";
             }
         }
-        return cleaned.trim();
+        cleaned = cleaned.trim();
+        rememberCoachAnswer(cleaned);
+        return cleaned;
     }
 
     /**
@@ -1164,6 +1175,13 @@ public class FitnessAgent
         if (memory.size() > MAX_MEMORY) {
             memory.remove(0);
         }
+    }
+
+    private void rememberCoachAnswer(String answer) {
+        if (answer == null || answer.isBlank()) return;
+        String concise = answer.length() > MAX_COACH_ANSWER_CHARS ? answer.substring(0, MAX_COACH_ANSWER_CHARS) : answer;
+        recentCoachAnswers.add(concise);
+        while (recentCoachAnswers.size() > MAX_RECENT_COACH_ANSWERS) recentCoachAnswers.remove(0);
     }
 
     // UC11 1: this week's numbers, worked out by code

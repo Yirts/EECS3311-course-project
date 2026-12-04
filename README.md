@@ -164,7 +164,7 @@ Import reads CSV files with one row for each set. It finds the columns by their 
 mvn test
 ```
 
-This runs all 527 JUnit 5 tests. They use a fake AI model (and a small fake Ollama server on this computer), so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude, and 1 more asks the local Llama model when Ollama is running. Otherwise those 3 are skipped.
+This runs all 534 JUnit 5 tests. They use a fake AI model (and a small fake Ollama server on this computer), so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude, and 1 more asks the local Llama model when Ollama is running. Otherwise those 3 are skipped.
 
 ## Design
 
