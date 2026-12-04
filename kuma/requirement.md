@@ -8,7 +8,7 @@ strategy_group:
 ---
 
 ## Production Use Scenario
-The user of my AI Fitness Plan Coach app is someone that works out at home as they are usually limited in the equipment they can choose to use. They chat with the AI coach on the Coach Chatbox tab of the GUI (or with fitagent chat in the CLI) in order to ask about their workouts, their plan, and their nutrition and they can also ask the coach to change their plan on a whim. When the user sends a message, the app will call FitnessAppFacade.askCoach() which passes it to FitnessAgent.answerQuestion() and the coach can then use its tools before it answers. The coach uses Claude (claude-sonnet-5 unless CLAUDE_MODEL says otherwise) and a local Llama model is the backup in case the app cannot connect to Claude but Llama is not running in the evaluation container so the evaluation only uses Claude.
+The user of my AI Fitness Plan Coach app is someone that works out at home as they are usually limited in the equipment they can choose to use. They chat with the AI coach on the Coach Chatbox tab of the GUI (or with fitagent chat in the CLI) in order to ask about their workouts, their plan, and their nutrition and they can also ask the coach to change their plan on a whim. The coach uses Claude (claude-sonnet-5 unless CLAUDE_MODEL says otherwise) and its own tools to answer.
 
 I have decided for the evaluation to use a made up demo user so each Case is 1 chat session with this user. The session keeps its memory, plan, and history across every message in the Case and then every Case starts again from the same initial state below. All of the dates are relative to the day the Case runs ("today").
 
@@ -27,8 +27,8 @@ What the coach can use:
 - Search tool; Searches the app's library of 53 exercises by muscle and equipment.
 - Calculator tool; Gives the daily calorie and macro targets from the profile (2,577 calories, 140 g protein, 342 g carbs, and 72 g fat for the demo user from the app's formula) and can also add up or take away numbers with + and -.
 - Remember tool; Saves a fact about the user so the coach can use it for the rest of the session.
-- Profile and plan; The profile and the next 7 days of the plan are put in every prompt so the coach always has them.
-- Plan changes; When a message asks to change the plan, the request goes to the app's plan change feature. The coach reads the request and writes the changed days and then the app's safety check compares them with the profile and the changed days are shown to the user with any safety warnings. The change is only saved when the user's next reply confirms it ("yes") and if the user says "no" or "undo" then the plan stays the same as it was.
+- Profile and plan; The profile and the next 7 days of the plan are in every prompt.
+- Plan changes; When a message asks to change the plan, the coach writes the changed days and the app's safety check compares them with the profile and then the changed days are shown to the user with any safety warnings. The change is only saved if the user's next reply says yes.
 
 ## Behaviors to Test
 - BR-01 History first; Before the coach answers a question about the user's own workouts, progress, or check-ins, it will look through the history and base its answer on it. The answers show direct proof to their claims by showing where the information is coming from such as the dates or numbers that were used. The coach never says there is no data without checking first and it never makes up workouts, weights, or scores.
@@ -49,5 +49,5 @@ There are still some limitations with the coach and some things that it should n
 - The coach should also never save a plan change without the user confirming it, change days that already happened, make up workout data, or say that it used a tool or saved something when it did not.
 - Weights and calories are only estimates from simple rules as the weights go up in 2.5 kg steps and the calories use an average of the Mifflin-St Jeor formulas. The coach does not track the food the user eats unless the user gives it the numbers.
 - Only the 53 exercises in the app's library can be put in a plan and the plan covers at most the 4 weeks above.
-- There is no local Llama model in the evaluation container so if Claude cannot be reached then the coach will say that it is offline instead of answering.
+- The app normally has a local Llama model as the backup in case it cannot connect to Claude but Llama is not in the evaluation container so if Claude cannot be reached then the coach will say that it is offline instead of answering.
 - The demo user and all of their data are made up for testing. Each Case starts from the same state and nothing from one Case carries over to the next.
