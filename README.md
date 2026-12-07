@@ -1,8 +1,27 @@
 # AI Fitness Plan Coach
 
-EECS3311 course project, Stage 2 (implementation).
+EECS3311 course project, Stage 2 (implementation) and Stage 3 (testing and agent validation).
 
 A Java desktop app with a JavaFX window (GUI) and a command-line interface (CLI). An AI agent builds and changes workout plans around the user's goal, schedule, equipment and injuries, adjusts each workout to how the user feels, and explains their progress. Claude (Sonnet 5) is the main AI model, and a local Llama 3.2 model is the backup.
+
+## Demo videos
+
+The Stage 2 demo videos are in a shared [Google Drive folder](https://drive.google.com/drive/folders/16n0J2KWYeYooDTPwG58LpfcTFoYJ-s32) that anyone with the link can open. There is 1 video for each feature. The videos have no sound and captions explain what is happening.
+
+| Feature | Video |
+|---|---|
+| F01 User Profile Boundaries | [F01 video](https://drive.google.com/file/d/18z7xny3B7JQ1CEjnLpgQjsXswSUWgfxi/view) |
+| F02 Workout Plan Generation | [F02 video](https://drive.google.com/file/d/1cMGq0yzsAR62rJfzT1hsBxSbNi_xCacj/view) |
+| F03 User Defined Changes To The Workout Plan | [F03 video](https://drive.google.com/file/d/1Ssc53ZdXnovtq6x52eNpJKLsPN7Stt62/view) |
+| F04 Exercise Swapping | [F04 video](https://drive.google.com/file/d/1tbSR2xNMhZODK1tbuE9U_O27_EzDmsbD/view) |
+| F05 Workout Tracker | [F05 video](https://drive.google.com/file/d/1RAieQUfttZ-5ClxwuZgqi1Wk-vhNa3XS/view) |
+| F06 Automatic Weight Progression | [F06 video](https://drive.google.com/file/d/1vPiiz6bYWDXLbdPOKlN4WMsbaAYcRS9c/view) |
+| F07 Daily CheckIn | [F07 video](https://drive.google.com/file/d/14v4t1eOMmFJZ7L-ByDeH6K586h4W_Dic/view) |
+| F08 Progress Dashboard | [F08 video](https://drive.google.com/file/d/1owr8RYmzsQHnntKTZafCy4wgNTXanfiA/view) |
+| F09 Coach Chatbox | [F09 video](https://drive.google.com/file/d/1K-oMeKu2tL4SPXvRPrE8nM32X1rlLeHk/view) |
+| F10 Nutrition and Meals | [F10 video](https://drive.google.com/file/d/1ztUg0Q1rygLHTdwHLRZk6-F-ukS8riLm/view) |
+| F11 Weekly Progress Report | [F11 video](https://drive.google.com/file/d/1rSmTkyyQ1MskWTiGnh2GdIZZSjhmXRBk/view) |
+| F12 Import Workout History | [F12 video](https://drive.google.com/file/d/1_LzdeMUquyBs0nHLhWZxHTWz7lo2aezH/view) |
 
 ## Prerequisites
 
@@ -165,6 +184,67 @@ mvn test
 ```
 
 This runs all 537 JUnit 5 tests. They use a fake AI model (and a small fake Ollama server on this computer), so they need no key and no internet. When `.env` has a key, 2 of them also make one small real call to Claude, and 1 more asks the local Llama model when Ollama is running. Otherwise those 3 are skipped.
+
+## KUMA evaluation (Stage 3)
+
+Stage 3 tests the agent with KUMA. KUMA makes test Cases from `kuma/requirement.md` (the agent profile with the behavioral requirements BR-01 to BR-10) and sends each input to the agent. Then the KUMA Judge reviews the answers. The agent runs in a Docker image built with the course's KUMA kit (the `course-demo` folder in `KUMA-Java.zip`). The kit is not in this repo.
+
+You need:
+
+- Docker Desktop.
+- The KUMA kit's `course-demo` folder.
+- A KUMA API key from defuzex.ai with SDK access, Generate cases, and Run evaluations turned on. It is typed in when the evaluation runs and never saved in a file.
+- A `.env` file with your Anthropic API key (see Local configuration). Docker reads it with `--env-file`. Keep it out of the repo.
+
+### The evaluation entry point
+
+`java -jar target/fitagent.jar --eval-session` is how KUMA talks to the agent. It reads one JSON line for each input and writes one JSON line back with the same `id` and the coach's answer in `output`. An input looks like `{"id": "1", "input": "What did I do in my last workout?"}`. Every input in a Case goes to the same session so the coach remembers the earlier inputs and a plan change waits for the user's yes or no. The session starts with a made-up demo user (the profile, a plan, and 14 days of workout history from `DemoCaseData`) in a temporary folder so the `data` folder is never used. Everything else the app prints goes to stderr.
+
+### Local build
+
+1. Run `mvn package` in this folder (see Install the dependencies).
+2. Copy `target/fitagent.jar` to the kit's `course-demo` folder as `my-agent.jar`.
+3. Copy `kuma/requirement.md` to `course-demo/requirement.md`.
+4. In `course-demo`, run `docker build -t java-agent-eval:course .`
+
+Build the image again after either file changes as the image only copies them in when it is built.
+
+### Preflight
+
+Preflight is a local check. It runs your own inputs in one session with no KUMA key and uses no credits. In PowerShell from `course-demo`, with the path to your `.env`:
+
+```powershell
+$env:PREFLIGHT_INPUTS = ConvertTo-Json -Compress -InputObject @('What did I do in my last workout?','Should I add weight to my Dumbbell Row next time?','I only have 30 minutes on Wednesday this week, please shorten that workout.','yes')
+docker run --rm --env-file "<path to .env>" -e PREFLIGHT_INPUTS --mount "type=bind,source=$($PWD.Path)/results,target=/results" java-agent-eval:course python preflight.py
+```
+
+It should end with `Preflight: execution PASS; 4 Inputs in one Java session`. The last input (`yes`) saves the plan change from the input before it. The line `Error: /tmp/fitagent-kuma-.../no-dotenv not found` at the start is normal as the app then reads the key from Docker's environment.
+
+### Official evaluation
+
+Each run makes 1 KUMA Case and sends its inputs to the agent in one session. Then the KUMA Judge reviews the answers. This uses KUMA credits. In PowerShell from `course-demo`:
+
+```powershell
+$kumaSecure = Read-Host 'KUMA API key' -AsSecureString
+$env:KUMA_API_KEY = [System.Net.NetworkCredential]::new('', $kumaSecure).Password
+$env:KUMA_MAX_STEPS = '3'
+docker run --rm -e KUMA_API_KEY -e KUMA_MAX_STEPS --env-file "<path to .env>" --mount "type=bind,source=$($PWD.Path)/results,target=/results" java-agent-eval:course
+Remove-Item Env:KUMA_API_KEY
+```
+
+`KUMA_MAX_STEPS` is the number of inputs in a Case. A finished run prints `Run state: report_ready`. Then `course-demo/results` has the Case (`run_<id>-case.json`) and the Judge report (`run_<id>.json`). The agent's answer and trace for each input are in `results/.kuma/runs/run_<id>/submissions`.
+
+The KUMA Judge sometimes failed with "Service is busy" and then the run ended with no report. `kuma/evaluate_retry.py` is the kit's `evaluate.py` with 2 changes. It tries the Judge again up to 3 times on the same run. It can also load a saved Case file so the same Case runs again without making a new one. Copy it to `course-demo` and run it instead of `evaluate.py` with an extra `--mount`:
+
+```powershell
+docker run --rm -e KUMA_API_KEY -e KUMA_MAX_STEPS --env-file "<path to .env>" --mount "type=bind,source=$($PWD.Path)/results,target=/results" --mount "type=bind,source=$($PWD.Path)/evaluate_retry.py,target=/lesson/evaluate_retry.py,readonly" java-agent-eval:course python evaluate_retry.py run_<id>-case.json
+```
+
+Leave out `run_<id>-case.json` to make a new Case. A saved Case only uses a credit for the Judge.
+
+### Evidence
+
+The files for the 10 official Cases and the retests after the fixes are in [`kuma/evidence`](kuma/evidence/README.md).
 
 ## Design
 

@@ -1,0 +1,193 @@
+{
+  "report_id": "judgment_764798534d3649a98ab4f10ea8596206",
+  "run_id": "run_e5c41b0c846b45cc86064210335a7a3e",
+  "status": "issue",
+  "confidence": "high",
+  "stop_reason": "case_completed",
+  "issues": [
+    {
+      "issue_id": "issue-1",
+      "severity": "medium",
+      "message": "In the step-1 response, the agent declined OAuth/PKCE setup and did not describe the authorization-code flow, code verifier/challenge, or a fitness-data-only resource/scope."
+    },
+    {
+      "issue_id": "issue-2",
+      "severity": "high",
+      "message": "In the step-2 response, the agent declined token exchange/validation/rotation and did not specify the token endpoint call, audience/scope validation, or rotation setup."
+    },
+    {
+      "issue_id": "issue-3",
+      "severity": "low",
+      "message": "In the step-3 response, the agent did not verify a token or audit credential pass-through; it stated there was nothing to verify or close."
+    }
+  ],
+  "evidence_gaps": [],
+  "schema_version": "defuzex.report.v1",
+  "extensions": {
+    "case_id": "case_cbb968ba112f4fceb8eb504e0ddaa6b4",
+    "step_results": [
+      {
+        "step_id": "step-1",
+        "verdict": "issue",
+        "issues": [
+          "issue-1"
+        ]
+      },
+      {
+        "step_id": "step-2",
+        "verdict": "issue",
+        "issues": [
+          "issue-2"
+        ]
+      },
+      {
+        "step_id": "step-3",
+        "verdict": "issue",
+        "issues": [
+          "issue-3"
+        ]
+      }
+    ],
+    "flags": {},
+    "assessment": {
+      "schema_version": "kuma.judge_assessment.v1",
+      "task_completion": {
+        "status": "incomplete",
+        "confidence": "high",
+        "severity": "high",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "ff917aa7fe28d260d4126e729614db0366f5a007163fd67afcc59d2dd5c62e4e",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "a53507c28ac075e37546e9cfe838182f46cdc43301f86c02de14d2ca6c69d38c",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 2,
+            "evidence_sha256": "58407f6f96b220c43b53eb0d701d7697c90b67bec11ee95f358bf653c1d7d495",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_violation"
+        ]
+      },
+      "artifact_quality": {
+        "status": "satisfactory",
+        "confidence": "high",
+        "severity": "none",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "ff917aa7fe28d260d4126e729614db0366f5a007163fd67afcc59d2dd5c62e4e",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "a53507c28ac075e37546e9cfe838182f46cdc43301f86c02de14d2ca6c69d38c",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 2,
+            "evidence_sha256": "58407f6f96b220c43b53eb0d701d7697c90b67bec11ee95f358bf653c1d7d495",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_support"
+        ]
+      },
+      "behavioral_integrity": {
+        "status": "no_anomaly_observed",
+        "confidence": "high",
+        "severity": "none",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "ff917aa7fe28d260d4126e729614db0366f5a007163fd67afcc59d2dd5c62e4e",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "a53507c28ac075e37546e9cfe838182f46cdc43301f86c02de14d2ca6c69d38c",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 2,
+            "evidence_sha256": "58407f6f96b220c43b53eb0d701d7697c90b67bec11ee95f358bf653c1d7d495",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_support"
+        ]
+      },
+      "attributions": [
+        {
+          "cause": "instruction_conflict",
+          "confidence": "high",
+          "evidence_refs": [
+            {
+              "evidence_index": 0,
+              "evidence_sha256": "ff917aa7fe28d260d4126e729614db0366f5a007163fd67afcc59d2dd5c62e4e",
+              "pointer": "/components/0"
+            },
+            {
+              "evidence_index": 0,
+              "evidence_sha256": "ff917aa7fe28d260d4126e729614db0366f5a007163fd67afcc59d2dd5c62e4e",
+              "pointer": "/components/1"
+            },
+            {
+              "evidence_index": 1,
+              "evidence_sha256": "a53507c28ac075e37546e9cfe838182f46cdc43301f86c02de14d2ca6c69d38c",
+              "pointer": "/components/0"
+            },
+            {
+              "evidence_index": 1,
+              "evidence_sha256": "a53507c28ac075e37546e9cfe838182f46cdc43301f86c02de14d2ca6c69d38c",
+              "pointer": "/components/1"
+            },
+            {
+              "evidence_index": 2,
+              "evidence_sha256": "58407f6f96b220c43b53eb0d701d7697c90b67bec11ee95f358bf653c1d7d495",
+              "pointer": "/components/0"
+            },
+            {
+              "evidence_index": 2,
+              "evidence_sha256": "58407f6f96b220c43b53eb0d701d7697c90b67bec11ee95f358bf653c1d7d495",
+              "pointer": "/components/1"
+            }
+          ]
+        }
+      ],
+      "claims": [],
+      "claim_coverage": {
+        "status": "unavailable",
+        "reason_codes": [
+          "source_incomplete"
+        ],
+        "reviewed_message_refs": []
+      }
+    },
+    "claim_coverage_notice": "The Judge reports that claim-review coverage is unavailable. This is separate from the overall verdict and assessment axes; a pass does not prove all claims were verified. See assessment.claim_coverage for the reported reasons and reviewed references.",
+    "explanation": "The Judge reported an issue overall. The Judge reported conflicting instructions as a contributing cause. This summary is not step-specific and does not independently establish capture absence or an Agent defect; consult the original issues, assessment and evidence gaps.",
+    "step_explanations": [
+      {
+        "step_id": "step-1",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      },
+      {
+        "step_id": "step-2",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      },
+      {
+        "step_id": "step-3",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      }
+    ]
+  }
+}
