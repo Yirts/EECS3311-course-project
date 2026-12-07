@@ -103,6 +103,61 @@ class EvalSessionTester {
         assertFalse(s.answer("yes").contains("Plan change saved"));
     }
 
+    @Test void nameOnlyChangeDoesNotLeaveAProposalPending() {
+        FakeFacade f = new FakeFacade(temp.resolve("renamed-only").toString());
+        f.requestResult = new WorkoutPlan(LocalDate.now());
+        addSampleDay(f.requestResult, LocalDate.now(), "Renamed upper day", 16);
+        EvalSession s = new EvalSession(f);
+
+        String answer = s.answer("Change the plan");
+
+        assertTrue(answer.contains("plan stays the same"));
+        assertFalse(answer.contains("Proposed changes:"));
+        assertFalse(answer.contains("Renamed upper day"));
+        assertEquals(1, f.undos);
+    }
+
+    @Test void renamedDayIsOmittedWhenAnotherDayActuallyChanges() {
+        FakeFacade f = new FakeFacade(temp.resolve("renamed-alongside-change").toString());
+        LocalDate changedDate = LocalDate.now();
+        LocalDate renamedDate = changedDate.plusDays(2);
+        f.original.getDays().clear();
+        f.proposal.getDays().clear();
+        addSampleDay(f.original, changedDate, "Upper", 16);
+        addSampleDay(f.original, renamedDate, "Lower", 16);
+        addSampleDay(f.proposal, changedDate, "Upper", 18);
+        addSampleDay(f.proposal, renamedDate, "Renamed lower day", 16);
+
+        String answer = new EvalSession(f).answer("Change the plan");
+
+        assertTrue(answer.contains(changedDate + ": Upper:"));
+        assertFalse(answer.contains(renamedDate + ":"));
+        assertFalse(answer.contains("Renamed lower day"));
+    }
+
+    @Test void pendingProposalCanBeReplacedByASecondChangeRequest() {
+        FakeFacade f = new FakeFacade(temp.resolve("replace-pending").toString());
+        EvalSession session = new EvalSession(f);
+        session.answer("Change the plan");
+        f.model.decisionReply = "I can make that update.\nCHANGE: focus Friday on shoulders";
+
+        String answer = session.answer("Show me a different Friday plan");
+
+        assertEquals(1, f.undos, "the first pending proposal should be discarded before staging its replacement");
+        assertEquals(List.of("add a row", "focus Friday on shoulders"), f.changeRequests);
+        assertTrue(f.model.prompts.get(1).contains("proposal currently waiting for confirmation"));
+        assertTrue(f.model.prompts.get(1).contains("Dumbbell Row 3x10 @ 18.0kg"));
+        assertTrue(f.model.prompts.get(1).contains("Do not write out a proposed plan or say a change has been saved"));
+        assertTrue(answer.startsWith("I can make that update."));
+        assertTrue(answer.contains("Proposed changes:"));
+        assertTrue(answer.contains("20.0kg"));
+        assertFalse(answer.contains("18.0kg"));
+
+        f.model.decisionReply = "YES";
+        assertEquals("Plan change saved.", session.answer("yes"));
+        assertSame(f.replacement, f.accepted);
+    }
+
     @Test void demoPlanIsSafeAndStoredOutsideProjectData() throws Exception {
         Path folder = DemoCaseData.create();
         try {
@@ -118,21 +173,26 @@ class EvalSessionTester {
         final FakeModel model = new FakeModel();
         final WorkoutPlan original = new WorkoutPlan(LocalDate.now());
         final WorkoutPlan proposal = new WorkoutPlan(LocalDate.now());
+        final WorkoutPlan replacement = new WorkoutPlan(LocalDate.now());
+        final List<String> changeRequests = new ArrayList<>();
+        WorkoutPlan requestResult;
+        WorkoutPlan accepted;
         boolean noVisibleChange;
         int accepts, undos;
-        FakeFacade(String dir) { super(new DataStore(dir), null, null); addSampleDay(proposal, 18); addSampleDay(original, 16); }
+        FakeFacade(String dir) { super(new DataStore(dir), null, null); addSampleDay(proposal, LocalDate.now(), "Upper", 18); addSampleDay(original, LocalDate.now(), "Upper", 16); addSampleDay(replacement, LocalDate.now(), "Shoulders", 20); }
         @Override public String askCoach(String q) { return askCoach(q, ""); }
         @Override public String askCoach(String q, String instructions) { return model.send(instructions + "\nUser: " + q); }
-        @Override public WorkoutPlan requestChange(String q) { if(noVisibleChange) return original; return proposal; }
-        @Override public void acceptPlan(WorkoutPlan p) { accepts++; }
+        @Override public WorkoutPlan requestChange(String q) { changeRequests.add(q); if (requestResult != null) return requestResult; if(noVisibleChange) return original; return changeRequests.size() > 1 ? replacement : proposal; }
+        @Override public void acceptPlan(WorkoutPlan p) { accepts++; accepted = p; }
         @Override public void undoChange() { undos++; }
         @Override public UserProfile getProfile() { return null; }
         @Override public WorkoutPlan getCurrentPlan() { return original; }
-        private static void addSampleDay(WorkoutPlan plan, double weight) {
-            WorkoutDay day = new WorkoutDay(LocalDate.now(), "Upper");
-            day.getExercises().add(new PlannedExercise(ExerciseLibrary.getInstance().findExercise("Dumbbell Row"), 3, 10, weight));
-            plan.getDays().add(day);
-        }
+    }
+
+    private static void addSampleDay(WorkoutPlan plan, LocalDate date, String note, double weight) {
+        WorkoutDay day = new WorkoutDay(date, note);
+        day.getExercises().add(new PlannedExercise(ExerciseLibrary.getInstance().findExercise("Dumbbell Row"), 3, 10, weight));
+        plan.getDays().add(day);
     }
     private static final class FakeModel implements AIModel {
         String changeReply = "CHANGE: add a row";
